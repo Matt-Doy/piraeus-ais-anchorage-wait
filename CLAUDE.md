@@ -57,7 +57,32 @@ La modélisation fait l'objet d'un second prompt.
     - Plage temporelle (UTC) : 2017-08-31 21:00 → 2017-09-28 02:21
     - Emprise longitude : [23.0322, 23.9065] / latitude : [37.5164, 38.0359] — cohérent avec le golfe Saronique
     - Navires distincts : 1 135
-- **Checkpoint 1 — Polygones, filtre cargo, zone de mouillage** : à faire.
+- **Checkpoint 1 — Polygones, filtre cargo, zone de mouillage** : validé.
+  - `geodata/piraeus_port/piraeus_port.shp` : CRS EPSG:4326, déjà aligné sur l'AIS (aucune reprojection).
+    **Constat important** : ce polygone ne couvre que le port passagers/ferries (bassins près de ZEA) —
+    0 % des positions cargo (même à l'arrêt) n'y tombent. Le vrai trafic cargo (terminal à conteneurs)
+    est hors de son emprise. Documenté dans `src/geo_prep.py`, à rappeler si republication du portfolio.
+  - Script `src/filter_cargo.py` : filtre cargo (codes AIS 70-79) sur `unipi_ais_static.csv`, écrit
+    `ais_dynamic_sep2017_cargo`. Résultat : **269 navires cargo, 465 472 lignes** (sur 1 135 navires /
+    7 622 161 lignes) ; 94 navires à `shiptype` nul exclus.
+  - Script `src/geo_prep.py` : drapeau `in_port` par jointure spatiale GeoPandas (point-dans-polygone).
+  - Script `src/anchorage.py` : zone de mouillage dérivée empiriquement (aucun polygone fourni). Méthode :
+    points cargo à l'arrêt hors port → retrait d'un rayon autour des 21 ports/marinas de `harbours.shp`
+    (**Le Pirée inclus**, car son point tombe dans l'amas de quai du terminal, pas dans le mouillage) →
+    DBSCAN → amas dominant au sud du point PIRAEUS → enveloppe concave + buffer. Sortie :
+    `data/interim/anchorage_zone.geojson`.
+  - **Seuils retenus** (constantes en tête de `src/anchorage.py`, tous modifiables) :
+    `SPEED_STOP_KN=0.5` (~39 % des points cargo) · `NEIGHBOR_EXCL_M=1500` · `DBSCAN_EPS_M=300` ·
+    `DBSCAN_MIN_SAMPLES=50` · `CONCAVE_RATIO=0.3` · `BUFFER_M=150`. Amas retenu : 37 568 points
+    (largement devant le suivant, 5 449).
+  - Carte de validation : `src/map_checkpoint1.py` → `notebooks/checkpoint1_map.html`.
+  - **Note à ne pas perdre (checkpoint 2)** : l'amas de quai nord-ouest écarté ici (terminal à conteneurs,
+    lat ~37.94-37.96, près du point PIRAEUS) correspond à l'**accostage réel** — à réutiliser pour détecter
+    la fin du temps d'attente (arrivée à quai), distinct de la zone de mouillage.
+  - **Note à ne pas perdre (checkpoint 2)** : au-delà de l'amas dominant retenu, DBSCAN a détecté de
+    nombreux **arrêts secondaires hors zone** (petits amas dispersés au sud et à l'ouest, jusqu'à 38 amas
+    au total avant filtre). Ne pas les ignorer silencieusement : navires en dérive, mouillages alternatifs,
+    ou bruit AIS à trancher explicitement au checkpoint 2.
 - **Checkpoint 2 — Détection des arrêts, table des escales** : à faire.
 
 ## Décisions de cadrage prises
@@ -70,7 +95,6 @@ La modélisation fait l'objet d'un second prompt.
 
 ## Points ouverts
 
-- Polygone de mouillage à définir empiriquement au checkpoint 1 (aucun fourni dans `geodata/`).
 - **Comparaison de continuité des mois 2017** (comptage quotidien direct sur les CSV, sans ingestion
   complète, avant de retenir le mois pilote) :
   - **Juillet** : écarté. Absence totale les 16, 17, 18/07, quasi-absence 25-26/07, arrêt brutal le 27/07
