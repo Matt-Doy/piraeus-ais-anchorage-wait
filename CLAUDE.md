@@ -48,13 +48,14 @@ La modélisation fait l'objet d'un second prompt.
   - Repo git initialisé, `uv` installé (0.11.28) et configuré, dépendances installées
     (duckdb, polars, geopandas, shapely, matplotlib, folium, pyarrow, pytz).
   - Structure : `data/{raw,interim,processed}`, `src/`, `notebooks/`.
-  - Mois pilote choisi : **juillet 2017** (fichier complet, ~1 Go, trafic estival actif).
+  - Mois pilote choisi : **septembre 2017** (voir comparaison de continuité ci-dessous). Juillet a été
+    essayé en premier puis écarté, août a aussi été comparé et écarté.
   - Script `src/ingest.py` : lit le CSV en flux via DuckDB (`read_csv`, out-of-core, jamais chargé
-    intégralement en mémoire), écrit la table `ais_dynamic_jul2017` dans `data/processed/piraeus.duckdb`.
-  - Contrôle de santé juillet 2017 :
-    - Lignes : 8 340 504
-    - Plage temporelle (UTC) : 2017-06-30 21:00 → 2017-07-27 12:57
-    - Emprise longitude : [23.0316, 24.0169] / latitude : [37.5465, 38.0361] — cohérent avec le golfe Saronique
+    intégralement en mémoire), écrit la table `ais_dynamic_sep2017` dans `data/processed/piraeus.duckdb`.
+  - Contrôle de santé septembre 2017 :
+    - Lignes : 7 622 161
+    - Plage temporelle (UTC) : 2017-08-31 21:00 → 2017-09-28 02:21
+    - Emprise longitude : [23.0322, 23.9065] / latitude : [37.5164, 38.0359] — cohérent avec le golfe Saronique
     - Navires distincts : 1 135
 - **Checkpoint 1 — Polygones, filtre cargo, zone de mouillage** : à faire.
 - **Checkpoint 2 — Détection des arrêts, table des escales** : à faire.
@@ -70,9 +71,17 @@ La modélisation fait l'objet d'un second prompt.
 ## Points ouverts
 
 - Polygone de mouillage à définir empiriquement au checkpoint 1 (aucun fourni dans `geodata/`).
-- **Trou de données constaté en juillet 2017** : volume quotidien normal (~250k-780k lignes/jour) sauf
-  le 15/07 (44k, partiel), **absence totale les 16, 17, 18/07**, reprise le 19/07, puis quasi-absence les
-  25 et 26/07, et arrêt brutal le 27/07 à 12:57 UTC (63 lignes ce jour-là, puis plus rien jusqu'à fin
-  juillet). Le mois n'est donc pas couvert en continu jusqu'au 31/07. Cause non investiguée (panne
-  récepteur ? maintenance ?) — à garder en tête pour le choix du mois de travail et pour la détection
-  d'arrêts au checkpoint 2 (un trou de signal ne doit pas être confondu avec un arrêt réel).
+- **Comparaison de continuité des mois 2017** (comptage quotidien direct sur les CSV, sans ingestion
+  complète, avant de retenir le mois pilote) :
+  - **Juillet** : écarté. Absence totale les 16, 17, 18/07, quasi-absence 25-26/07, arrêt brutal le 27/07
+    à 12:57 UTC (plus aucune donnée jusqu'à fin juillet). Aucun jour à zéro plus tôt dans le mois, mais
+    la coupure finale et les trous complets le rendaient impropre à la détection d'arrêts.
+  - **Août** : écarté. 27 jours avec données sur 31 ; un jour quasi mort (18/08, 15 lignes) et deux jours
+    creux (07/08 et 13/08, ~82k contre 250k-950k les autres jours) ; flux arrêté après le 26/08 (5 jours
+    manquants en fin de mois).
+  - **Septembre** : retenu. 29 jours avec données sur 30 ; un seul jour quasi mort (13/09, 959 lignes) ;
+    flux arrêté après le 28/09 (2 jours manquants en fin de mois seulement). Aucun jour à zéro absolu,
+    c'est le mois le plus continu des trois testés.
+  - Aucun des trois mois n'est couvert à 100 % du 1er au dernier jour — trait structurel du dataset à
+    garder en tête. Le jour creux du 13/09 (959 lignes) devra être traité comme un trou de signal et non
+    comme un arrêt réel lors de la détection au checkpoint 2.
