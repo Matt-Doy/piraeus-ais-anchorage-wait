@@ -1,0 +1,27 @@
+# Données brutes (volumineuses, non versionnées)
+/unipi_ais_dynamic_2017/
+/ais_static/
+/geodata/
+/noaa_weather/
+*.pdf
+*.zip
+*.csv
+
+# Données intermédiaires / base analytique
+/data/
+*.duckdb
+*.parquet
+
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.python-version
+
+# Notebooks
+.ipynb_checkpoints/
+
+# OS / éditeurs
+.DS_Store
+Thumbs.db
+.vscode/
