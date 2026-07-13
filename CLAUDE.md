@@ -83,7 +83,53 @@ La modélisation fait l'objet d'un second prompt.
     nombreux **arrêts secondaires hors zone** (petits amas dispersés au sud et à l'ouest, jusqu'à 38 amas
     au total avant filtre). Ne pas les ignorer silencieusement : navires en dérive, mouillages alternatifs,
     ou bruit AIS à trancher explicitement au checkpoint 2.
-- **Checkpoint 2 — Détection des arrêts, table des escales** : à faire.
+- **Checkpoint 2 — Détection des arrêts, table des escales** : validé.
+  - Script `src/quay_zone.py` : zone de quai cargo (terminal à conteneurs d'Ikonio) dérivée par la
+    même méthode que le mouillage (DBSCAN, mêmes seuils), amas retenus **au nord** du point PIRAEUS
+    au lieu du sud. Deux amas nord détectés (29 837 et 14 609 points, 685 m d'écart, deux bassins du
+    même terminal) → **fusionnés** (`QUAY_MERGE_DIST_M=1500`) après validation utilisateur ; un
+    troisième amas nord (139 pts, à 9,6 km, bord de couverture AIS) exclu, hors terminal.
+    Garde-fou unique retenu après itération : non-intersection avec le polygone passager officiel
+    (`piraeus_port.shp`), testée directement (pas de clip par latitude — un premier essai de clip
+    "au nord de PIRAEUS" amputait à tort 59 % du vrai terminal, qui descend sous cette latitude ;
+    rejeté). Résultat : 44 446 points, 0 % retiré (aucune intersection constatée). Sortie :
+    `data/interim/quay_zone.geojson`.
+  - **Bassin central non retenu** (23.60–23.62 lon / 37.94–37.95 lat, entre le terminal et le port
+    passagers) : 34 483 positions cargo, 166 navires, mais 88 % concentrés sur 5 navires quasi
+    immobiles 18 à 27 jours (mouillage longue durée, pas du chargement/déchargement) — décision
+    utilisateur : ne pas l'ajouter au quai. Ces positions retombent, avec les autres arrêts
+    secondaires hors zone notés au CP1, dans la catégorie "hors zone" de la détection d'épisodes
+    ci-dessous : **352 segments qualifiés** (ni mouillage ni quai), comptés explicitement, jamais
+    silencieusement ignorés — tranche la note CP1 sur les arrêts secondaires hors zone.
+  - Carte de validation : `src/map_quay.py` → `notebooks/checkpoint2_quay_map.html`.
+  - Script `src/build_escales.py` : détection d'épisodes d'arrêt + appariement mouillage → quai.
+    **Seuils retenus** (constantes en tête du script, tous modifiables) :
+    - `SPEED_STOP_KN=0.5` (repris du CP1) · `MIN_STOP_MIN=30` (durée min pour compter comme attente).
+    - `MERGE_GAP_H=1.0` : deux pings arrêtés consécutifs séparés de moins d'1 h ⇒ même segment brut
+      (q99 des écarts inter-pings = 12 min, marge large).
+    - `SUSPECT_GAP_H=6.0` : au-delà, un segment mouillage suivant est trop ambigu pour être fusionné
+      OU compté comme nouvelle arrivée ⇒ écarté (couvre le trou connu du 13/09).
+    - `MAX_MATCH_GAP_H=6.0` : délai max toléré entre départ du mouillage et entrée au quai pour les
+      apparier — ajouté après constat d'une césure nette dans les données (transit réel < 3,7 h vs
+      délais de 9,2 h à 456 h pour des paires clairement sans rapport) ; au-delà, escale "incomplète".
+    - Détection d'entrée au quai corrigée : une transition naïve hors-quai→quai comptait le bruit
+      GPS en bordure de polygone (jusqu'à 102 fausses entrées pour un seul navire immobile à la
+      frontière) ; remplacée par un regroupement par segments (même tolérance `MERGE_GAP_H`) →
+      382 transitions brutes ramenées à 261 événements réels.
+  - **Cible principale : `wait_anchorage_h`** (départ − arrivée mouillage). Colonne secondaire :
+    `wait_total_h` (entrée quai − arrivée mouillage, inclut le transit).
+  - **Comptages** (segments bruts 781) : écartés bruit durée <30 min (203) ; segments mouillage
+    qualifiés (81) dont réapparitions douteuses écartées (10) ; tronquées bord gauche (1) ;
+    incomplètes sans quai dans le délai (44, dont 2 tronquées bord droit) ; entrées quai ambiguës
+    avec mouillage antérieur non qualifié (66). **Gardées : 12 escales avec mouillage observé**
+    (wait_anchorage_h : min 0,8 h, médiane 6,7 h, max 45,3 h) **+ 183 escales directes au quai**
+    (wait=0, navire jamais vu à l'arrêt en mouillage) = **195 escales dans la table finale**.
+  - Table livrée : `escales_cargo_sep2017` (DuckDB + `data/processed/escales_cargo_sep2017.parquet`) :
+    `vessel_id, country, shiptype, arr_anchorage_ts, dep_anchorage_ts, quay_entry_ts,
+    wait_anchorage_h, wait_total_h, direct_to_quay, n_pings, gap_max_h`.
+  - Validation : `src/map_checkpoint2.py` → `notebooks/checkpoint2_trajectories_map.html`
+    (4 navires : attente courte/médiane/longue + direct au quai) et
+    `notebooks/checkpoint2_wait_distribution.png` (histogrammes).
 
 ## Décisions de cadrage prises
 
