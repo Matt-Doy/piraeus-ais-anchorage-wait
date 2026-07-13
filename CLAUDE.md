@@ -5,8 +5,8 @@
 Prédire le temps d'attente d'un navire cargo au mouillage avant son accostage au port du Pirée,
 à partir de données AIS brutes. Projet de portfolio en data engineering + ML appliqué, transparent
 et défendable (aucune boîte noire, seuils justifiés et validés par l'utilisateur).
-Ce document couvre la construction de la base propre (table des escales) et du jeu de modélisation
-sans fuite temporelle (checkpoint 5). L'entraînement du modèle fait l'objet d'un prompt séparé.
+Ce document couvre la construction de la base propre (table des escales), du jeu de modélisation
+sans fuite temporelle (checkpoint 5) et la modélisation elle-même (checkpoint 6).
 
 ## Source et schéma des données
 
@@ -103,8 +103,8 @@ sans fuite temporelle (checkpoint 5). L'entraînement du modèle fait l'objet d'
     directes = 6 264 escales**. Par année : 2017:94 (1 335 total) · 2018:142 (2 481) · 2019:161 (2 448).
     Table `escales_cargo_all` (DuckDB + parquet), mêmes colonnes + `year`. Cohérence `year=2017`
     vérifiée identique à `escales_cargo_2017` (1 335 lignes).
-- **Checkpoint 5 — Jeu de modélisation (features sans fuite)** : construit, en attente de validation
-  utilisateur avant modélisation. Cible = `wait_anchorage_h` sur les 397 escales à attente observée ;
+- **Checkpoint 5 — Jeu de modélisation (features sans fuite)** : validé. Cible = `wait_anchorage_h`
+  sur les 397 escales à attente observée ;
   point de prédiction `T = arr_anchorage_ts` ; toute feature n'utilise que `ts <= T`, navire arrivant
   **exclu de ses propres comptages** (self-exclusion). Aucune fuite : voir `docs/leakage_audit.md`
   (une ligne par feature, démonstration + assertions automatisées exécutées sur les 397 escales,
@@ -127,6 +127,40 @@ sans fuite temporelle (checkpoint 5). L'entraînement du modèle fait l'objet d'
   - `src/model_dataset_report.py` → `notebooks/model_dataset_report.md` (+ 2 figures) : aucune valeur
     manquante ; `country` longue traîne (17/29 pavillons à ≤2 escales) ; `shiptype_grp='reserved'`
     quasi-vide (2 escales) — signalés, pas masqués.
+- **Checkpoint 6 — Modélisation de `wait_anchorage_h`** : validé. Jeu principal =
+  `model_dataset_wait_reliable.parquet` (264 escales, congestion fiable) ; les 397 (`model_dataset_wait.parquet`)
+  réservées à un contrôle a posteriori. Entraînement sur `wait_anchorage_h_log1p`, métriques ramenées
+  en heures par `expm1`. **Validation temporelle en fenêtre expansive, 2 plis, jamais aléatoire** :
+  pli 1 train=2017 (74) → test=2018 (104) ; pli 2 train=2017+2018 (178) → test=2019 (86). Aucune
+  recherche d'hyperparamètres (jeu trop petit pour une validation interne fiable) — hyperparamètres
+  fixés a priori, affichés dans `src/train_model.py`.
+  - Regroupement pavillon (`country_grp`, modalités ≥10 escales dans le train du pli sinon "other")
+    appris **sur le train seul**, appliqué au test. `country_freq` (CP5) écarté du jeu de features :
+    calculé sur les 6 264 escales, il utilise implicitement des comptages futurs (fuite légère).
+    `shiptype_grp='reserved'` (1 escale) fusionné avec `no_info`.
+  - 3 modèles : baseline médiane du train, Ridge (`alpha=1.0`, numériques standardisés sur train seul),
+    LightGBM régularisé petit jeu (`n_estimators=200, num_leaves=7, max_depth=3, min_child_samples=15,
+    feature_fraction=0.8, bagging_fraction=0.8, lambda_l2=1.0`).
+  - **Résultat, MAE pondérée (2 plis)** : LightGBM 9,93h, baseline 10,29h, Ridge 10,56h. LightGBM gagne
+    en moyenne (+3,5 %) mais **gain jugé non net** : il perd contre la baseline sur le pli 1
+    (7,81h vs 7,65h), tout son avantage vient du pli 2. Surapprentissage réel et signalé (MAE train
+    LightGBM 5,18h vs test 12,49h sur le pli 2, ratio 2,41×) — la baseline, elle, ne peut pas surapprendre.
+  - **Importances LightGBM** : congestion = 30,5 % du gain total (`arr_rate_48h` en tête de cette
+    famille), mais la feature isolée la plus importante est `hour_sin` (temporelle, 20 %) — le rythme
+    journalier pèse plus lourd, à lui seul, que n'importe quelle feature de congestion. Corrélation
+    `arr_rate_24h`/`arr_rate_48h` = 0,76, signalée : leur importance combinée est probablement
+    sous-estimée par ce partage entre les deux.
+  - **Contrôle a posteriori (397 escales, diagnostic — pas le résultat principal)** : réintégrer les 133
+    escales à congestion non fiable **change les conclusions**. Ridge devient le meilleur modèle
+    (11,62h vs 11,82h baseline, +1,7 %) et LightGBM perd contre la baseline (11,79h vs 11,82h, quasi
+    nul), y compris sur le pli 1 où il est franchement moins bon (10,60h vs 10,12h). Lu avec le
+    résultat principal, ceci renforce l'hypothèse que le gain de LightGBM sur les 264 tient largement
+    au bruit d'échantillonnage plutôt qu'à un signal robuste. La part de congestion dans les
+    importances reste stable (27,9 % sur 397) — ce n'est pas son rôle qui est remis en cause, mais la
+    fiabilité du gain du modèle.
+  - `src/train_model.py` (entraînement + posthoc, écrit `data/processed/model_results.parquet`,
+    `model_feature_importance.parquet` et leurs variantes `_posthoc397`) ; `src/model_report.py` →
+    `notebooks/model_report.md` + `fig_pred_vs_actual.png` + `fig_feature_importance.png`.
 
 ## Décisions de cadrage prises
 
