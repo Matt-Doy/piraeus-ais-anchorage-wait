@@ -77,7 +77,7 @@ The single figure that motivates the whole spatial method: the official port pol
 (red) covers none of the cargo traffic, so the anchorage (green, south) and quay
 (purple, north) zones were derived empirically from the cargo positions themselves.
 
-![Project geography](docs/figures/project_geography.png)
+![Project geography](docs/figures/project_geography.png).
 
 **Model performance (weighted MAE over two temporal folds, in real hours):**
 
