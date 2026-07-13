@@ -22,10 +22,12 @@ public repository is consistent in one language.
 import math
 from pathlib import Path
 
+import contextily as cx
 import duckdb
 import geopandas as gpd
 import matplotlib.pyplot as plt
 import polars as pl
+from shapely.geometry import Point
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = PROJECT_ROOT / "data" / "processed" / "piraeus.duckdb"
@@ -41,6 +43,7 @@ QUAY_GEOJSON = PROJECT_ROOT / "data" / "interim" / "quay_zone.geojson"
 OUT_DIR = PROJECT_ROOT / "docs" / "figures"
 
 WGS84 = "EPSG:4326"
+WEB_MERCATOR = "EPSG:3857"  # projection of the contextily basemap tiles
 CARGO_TABLE = "ais_dynamic_sep2017_cargo"
 GEO_SAMPLE_SIZE = 12000
 SPEED_STOP_KN = 0.5  # same "stopped" convention as anchorage.py, only for colouring the sample
@@ -161,43 +164,60 @@ def fig_project_geography() -> None:
     """).fetch_df()
     con.close()
 
-    port = gpd.read_file(PORT_SHP).to_crs(WGS84)
-    anchorage = gpd.read_file(ANCHORAGE_GEOJSON).to_crs(WGS84)
-    quay = gpd.read_file(QUAY_GEOJSON).to_crs(WGS84)
-    harbours = gpd.read_file(HARBOURS_SHP).to_crs(WGS84)
+    # All layers are reprojected to Web Mercator (EPSG:3857) so they align with the
+    # contextily basemap tiles, which are served in that projection.
+    sample_gdf = gpd.GeoDataFrame(
+        sample, geometry=gpd.points_from_xy(sample.lon, sample.lat), crs=WGS84
+    ).to_crs(WEB_MERCATOR)
+    port = gpd.read_file(PORT_SHP).to_crs(WEB_MERCATOR)
+    anchorage = gpd.read_file(ANCHORAGE_GEOJSON).to_crs(WEB_MERCATOR)
+    quay = gpd.read_file(QUAY_GEOJSON).to_crs(WEB_MERCATOR)
+    harbours = gpd.read_file(HARBOURS_SHP).to_crs(WEB_MERCATOR)
 
-    moving = sample[sample["speed"] >= SPEED_STOP_KN]
-    stopped = sample[sample["speed"] < SPEED_STOP_KN]
+    moving = sample_gdf[sample_gdf["speed"] >= SPEED_STOP_KN]
+    stopped = sample_gdf[sample_gdf["speed"] < SPEED_STOP_KN]
 
     fig, ax = plt.subplots(figsize=(10, 7.5))
-    ax.scatter(moving["lon"], moving["lat"], s=2, c="#9ecae1", alpha=0.5,
-               label="cargo positions — moving")
-    ax.scatter(stopped["lon"], stopped["lat"], s=2, c="#fdae6b", alpha=0.7,
-               label="cargo positions — stopped (< 0.5 kn)")
+    ax.scatter(moving.geometry.x, moving.geometry.y, s=2, c="#08519c", alpha=0.5,
+               label="cargo positions — moving", zorder=3)
+    ax.scatter(stopped.geometry.x, stopped.geometry.y, s=3, c="#e6550d", alpha=0.75,
+               label="cargo positions — stopped (< 0.5 kn)", zorder=3)
 
-    port.plot(ax=ax, facecolor="red", edgecolor="red", alpha=0.15, linewidth=1.5)
-    port.boundary.plot(ax=ax, color="red", linewidth=1.5, label="official port polygon (passenger/ferry)")
-    anchorage.plot(ax=ax, facecolor="#228B22", edgecolor="#228B22", alpha=0.30, linewidth=1.5)
-    anchorage.boundary.plot(ax=ax, color="#228B22", linewidth=1.5, label="derived anchorage zone")
-    quay.plot(ax=ax, facecolor="#6a51a3", edgecolor="#6a51a3", alpha=0.35, linewidth=1.5)
-    quay.boundary.plot(ax=ax, color="#6a51a3", linewidth=1.5, label="derived quay zone (Ikonio terminal)")
+    # Lighter fills so the basemap underneath stays readable; strong boundaries for the zones.
+    port.plot(ax=ax, facecolor="red", edgecolor="none", alpha=0.15, zorder=2)
+    port.boundary.plot(ax=ax, color="red", linewidth=2, zorder=4,
+                       label="official port polygon (passenger/ferry)")
+    anchorage.plot(ax=ax, facecolor="#228B22", edgecolor="none", alpha=0.22, zorder=2)
+    anchorage.boundary.plot(ax=ax, color="#228B22", linewidth=2, zorder=4,
+                            label="derived anchorage zone")
+    quay.plot(ax=ax, facecolor="#6a51a3", edgecolor="none", alpha=0.28, zorder=2)
+    quay.boundary.plot(ax=ax, color="#6a51a3", linewidth=2, zorder=4,
+                       label="derived quay zone (Ikonio terminal)")
 
     piraeus = harbours[harbours["Port Name"] == "PIRAEUS"]
     if not piraeus.empty:
         p = piraeus.geometry.iloc[0]
-        ax.scatter([p.x], [p.y], s=60, c="black", marker="*", zorder=5, label="PIRAEUS reference point")
+        ax.scatter([p.x], [p.y], s=90, c="black", marker="*", zorder=5,
+                   label="PIRAEUS reference point")
 
-    ax.set_xlim(23.50, 23.68)
-    ax.set_ylim(37.88, 37.98)
-    ax.set_xlabel("longitude")
-    ax.set_ylabel("latitude")
+    # Frame the view on the same geographic window, reprojected to Web Mercator.
+    corners = gpd.GeoSeries(
+        [Point(23.50, 37.88), Point(23.68, 37.98)], crs=WGS84
+    ).to_crs(WEB_MERCATOR)
+    ax.set_xlim(corners.x.min(), corners.x.max())
+    ax.set_ylim(corners.y.min(), corners.y.max())
+    ax.set_aspect("equal", adjustable="box")
+
+    # Basemap drawn last but placed underneath (zorder=0) via a light, professional style.
+    cx.add_basemap(ax, source=cx.providers.CartoDB.Positron, crs=WEB_MERCATOR,
+                   zorder=0, attribution_size=6)
+
+    ax.set_axis_off()  # raw Web Mercator metres are not informative; the basemap gives context
     ax.set_title("Project geography — official port vs empirically derived cargo zones\n"
                  "(September 2017 pilot cargo sample)")
-    ax.legend(loc="upper left", fontsize=8, framealpha=0.9)
-    # Correct longitude/latitude scaling at ~37.93 deg N so distances are not distorted.
-    ax.set_aspect(1.0 / math.cos(math.radians(37.93)), adjustable="box")
+    ax.legend(loc="upper left", fontsize=8, framealpha=0.92)
     fig.tight_layout()
-    fig.savefig(OUT_DIR / "project_geography.png", dpi=120)
+    fig.savefig(OUT_DIR / "project_geography.png", dpi=150)
     plt.close(fig)
 
 
