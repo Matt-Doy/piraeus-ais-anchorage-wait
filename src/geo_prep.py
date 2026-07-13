@@ -39,8 +39,12 @@ def load_port_polygon() -> gpd.GeoDataFrame:
     return port
 
 
-def flag_in_port(con: duckdb.DuckDBPyConnection, port: gpd.GeoDataFrame) -> None:
-    df = con.execute(f"SELECT * FROM {CARGO_TABLE}").fetch_df()
+def flag_in_port(
+    con: duckdb.DuckDBPyConnection,
+    port: gpd.GeoDataFrame,
+    cargo_table: str = CARGO_TABLE,
+) -> None:
+    df = con.execute(f"SELECT * FROM {cargo_table}").fetch_df()
 
     points = gpd.GeoDataFrame(
         df,
@@ -52,7 +56,7 @@ def flag_in_port(con: duckdb.DuckDBPyConnection, port: gpd.GeoDataFrame) -> None
     df["in_port"] = points.within(port_union)
 
     con.register("cargo_with_flag", df)
-    con.execute(f"CREATE OR REPLACE TABLE {CARGO_TABLE} AS SELECT * FROM cargo_with_flag")
+    con.execute(f"CREATE OR REPLACE TABLE {cargo_table} AS SELECT * FROM cargo_with_flag")
     con.unregister("cargo_with_flag")
 
 

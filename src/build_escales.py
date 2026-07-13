@@ -78,10 +78,10 @@ MAX_MATCH_GAP_H = 6.0                 # délai max toléré entre départ du mou
                                        # tombe dans le creux net observé sur les données (3.7h/9.2h)
 
 
-def load_positions_with_zones(con: duckdb.DuckDBPyConnection) -> pl.DataFrame:
+def load_positions_with_zones(con: duckdb.DuckDBPyConnection, cargo_table: str = CARGO_TABLE) -> pl.DataFrame:
     df = con.execute(f"""
         SELECT vessel_id, ts, lon, lat, speed
-        FROM {CARGO_TABLE}
+        FROM {cargo_table}
         ORDER BY vessel_id, ts
     """).fetch_df()
 

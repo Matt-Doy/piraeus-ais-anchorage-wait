@@ -38,14 +38,19 @@ def load_cargo_vessel_ids() -> list[str]:
     return cargo["vessel_id"].to_list()
 
 
-def build_cargo_table(con: duckdb.DuckDBPyConnection, vessel_ids: list[str]) -> None:
+def build_cargo_table(
+    con: duckdb.DuckDBPyConnection,
+    vessel_ids: list[str],
+    source_table: str = SOURCE_TABLE,
+    cargo_table: str = CARGO_TABLE,
+) -> None:
     con.execute("CREATE OR REPLACE TEMP TABLE cargo_ids(vessel_id VARCHAR)")
     con.executemany("INSERT INTO cargo_ids VALUES (?)", [(v,) for v in vessel_ids])
 
     con.execute(f"""
-        CREATE OR REPLACE TABLE {CARGO_TABLE} AS
+        CREATE OR REPLACE TABLE {cargo_table} AS
         SELECT d.*
-        FROM {SOURCE_TABLE} d
+        FROM {source_table} d
         JOIN cargo_ids c USING (vessel_id)
     """)
 

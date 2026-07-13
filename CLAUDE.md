@@ -130,6 +130,35 @@ La modélisation fait l'objet d'un second prompt.
   - Validation : `src/map_checkpoint2.py` → `notebooks/checkpoint2_trajectories_map.html`
     (4 navires : attente courte/médiane/longue + direct au quai) et
     `notebooks/checkpoint2_wait_distribution.png` (histogrammes).
+- **Checkpoint 3 — Montée en échelle sur l'année 2017** : validé.
+  - Objectif : 12 escales avec attente en septembre seul, insuffisant pour modéliser → rejouer la
+    chaîne validée sur les 8 mois disponibles (mai-décembre 2017). **Aucune modification de la
+    logique ni des seuils** ; seuls changements de code : 3 paramètres de plumbing (table source,
+    valeurs par défaut inchangées) dans `filter_cargo`/`geo_prep`/`build_escales`.
+  - **Décision de conception : traitement PAR MOIS puis union** (pas un flux annuel continu). Imposé
+    par l'exigence de cohérence : ainsi la tranche `sep` de la table annuelle est identique ligne
+    pour ligne au mois pilote (vérifié, cf. ci-dessous). Conséquence assumée : une escale à cheval
+    sur une frontière de mois est tronquée des deux côtés et écartée (conservateur, sans fuite) —
+    coût réel faible car le dataset a déjà des trous de plusieurs jours à chaque fin de mois.
+  - `src/ingest_year.py` : ingère les 8 mois (même schéma, même epoch→UTC) + contrôle de continuité
+    quotidien. Tous présents. Jours avec données / vides / creux (<10k lignes) par mois : may 14/9/1
+    (mois très tronqué, mort 15-29/05), jun 24/2/0, jul 23/5/1 (coupé 27/07), aug 27/0/1, sep 29/0/1
+    (13/09=959, pilote), oct 18/5/1, nov 26/5/3, dec 28/4/3. Trous seulement signalés, absorbés en
+    aval par `SUSPECT_GAP_H` (aucun traitement spécial).
+  - `src/build_escales_2017.py` : chaîne par mois (`ais_dynamic_<m>2017_cargo` créées au passage) →
+    union → `escales_cargo_2017` (DuckDB + `data/processed/escales_cargo_2017.parquet`). Mêmes
+    colonnes que septembre + une colonne `month` de provenance.
+  - **Comptages annuels** (segments bruts 5 901) : bruit durée <30 min (1 776) ; mouillage qualifiés
+    (459) dont douteux écartés (47) ; quai qualifiés (892) ; hors zone (2 774, comptés) ; tronquées
+    bord gauche (18) ; incomplètes (202, dont 12 bord droit) ; entrées quai ambiguës (404).
+    **Gardées : 94 escales avec attente observée** (wait_anchorage_h min 0,6 h, médiane 3,5 h, q90
+    34,9 h, max 60,7 h ; aucune aberration >14 j) **+ 1 241 directes au quai = 1 335 escales**.
+    Gain : **94 escales avec attente contre 12 en septembre seul (~8×)**.
+  - Escales avec attente par mois : may 5, jun 13, jul 8, aug 8, sep 12, oct 16, nov 16, dec 16.
+  - **Cohérence vérifiée** (`src/check_september_consistency.py`) : tranche `sep` de la table
+    annuelle == mois pilote `escales_cargo_sep2017`, identique ligne pour ligne (195 lignes, 12+183).
+    Aucune régression.
+  - Distribution : `src/dist_escales_2017.py` → `notebooks/escales_2017_wait_distribution.png`.
 
 ## Décisions de cadrage prises
 
