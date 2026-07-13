@@ -76,13 +76,10 @@ La modélisation fait l'objet d'un second prompt.
     `DBSCAN_MIN_SAMPLES=50` · `CONCAVE_RATIO=0.3` · `BUFFER_M=150`. Amas retenu : 37 568 points
     (largement devant le suivant, 5 449).
   - Carte de validation : `src/map_checkpoint1.py` → `notebooks/checkpoint1_map.html`.
-  - **Note à ne pas perdre (checkpoint 2)** : l'amas de quai nord-ouest écarté ici (terminal à conteneurs,
-    lat ~37.94-37.96, près du point PIRAEUS) correspond à l'**accostage réel** — à réutiliser pour détecter
-    la fin du temps d'attente (arrivée à quai), distinct de la zone de mouillage.
-  - **Note à ne pas perdre (checkpoint 2)** : au-delà de l'amas dominant retenu, DBSCAN a détecté de
-    nombreux **arrêts secondaires hors zone** (petits amas dispersés au sud et à l'ouest, jusqu'à 38 amas
-    au total avant filtre). Ne pas les ignorer silencieusement : navires en dérive, mouillages alternatifs,
-    ou bruit AIS à trancher explicitement au checkpoint 2.
+  - Notes reprises au checkpoint 2 : l'amas de quai nord-ouest écarté ici (terminal à conteneurs, lat
+    ~37.94-37.96, près du point PIRAEUS) est l'**accostage réel** ; et au-delà de l'amas dominant, DBSCAN
+    a détecté de nombreux **arrêts secondaires hors zone** (jusqu'à 38 amas avant filtre) à trancher
+    explicitement, pas à ignorer.
 - **Checkpoint 2 — Détection des arrêts, table des escales** : validé.
   - Script `src/quay_zone.py` : zone de quai cargo (terminal à conteneurs d'Ikonio) dérivée par la
     même méthode que le mouillage (DBSCAN, mêmes seuils), amas retenus **au nord** du point PIRAEUS
@@ -159,6 +156,31 @@ La modélisation fait l'objet d'un second prompt.
     annuelle == mois pilote `escales_cargo_sep2017`, identique ligne pour ligne (195 lignes, 12+183).
     Aucune régression.
   - Distribution : `src/dist_escales_2017.py` → `notebooks/escales_2017_wait_distribution.png`.
+- **Checkpoint 4 — Montée en échelle 2018-2019, table consolidée** : validé, en attente de
+  confirmation utilisateur avant modélisation. Objectif : dépasser les 94 escales avec attente de 2017
+  en ajoutant 2018-2019 (couverture jan-déc complète). **Aucune modification de logique ni de seuils** ;
+  zones mouillage/quai réutilisées telles que figées au CP1/CP2.
+  - `src/ingest_2018_2019.py` : ingère les 24 mois (même schéma, même conversion epoch→UTC). En-tête CSV
+    `timestamp` (2018) vs `t` (2017/2019) sans impact : `read_csv` impose un schéma par position, pas nom.
+  - **Continuité nettement moins bonne qu'en 2017** : les 12 mois de 2018 ont chacun un trou complet de
+    7 à 12 jours en milieu de mois (contre un seul jour creux sur toute l'année 2017) ; juin 2019 quasi
+    mort (2 jours de données). Signalé, non traité spécialement : absorbé par `SUSPECT_GAP_H` comme prévu.
+  - `src/build_escales_all.py` : rejoue la chaîne par mois (même raison qu'au CP3) sur 2017+2018+2019 ;
+    2017 recalculé à l'identique plutôt que copié, preuve directe de non-régression.
+  - **Bug détecté et corrigé** : 2 `vessel_id` du référentiel statique ont chacun 2 lignes avec un
+    `shiptype` différent (un navire porte 70 et 188) ; la jointure `escales.join(static, how="left")`
+    dupliquait ses escales (constaté : 2 escales → 4 lignes, navire à Panama, oct. 2019). Corrigé par
+    dédoublonnage du référentiel par `vessel_id` avant jointure (garde la ligne cargo 70-79 si elle
+    existe) — correction de jointure, pas de seuil/logique. N'affectait pas `escales_cargo_2017`.
+  - **Comptages 2017+2018+2019** (segments bruts 25 745) : bruit durée <30 min (7 127) ; mouillage
+    qualifiés (1 780) dont douteux écartés (173) ; quai qualifiés (4 323) ; hors zone (12 515, comptés) ;
+    tronquées bord gauche (106) ; incomplètes (766, dont 72 bord droit) ; entrées quai ambiguës (1 833).
+    **Gardées : 397 escales avec attente observée** (wait_anchorage_h min 0,5 h, médiane 5,4 h, q90
+    36,0 h, max 89,8 h) **+ 5 867 directes au quai = 6 264 escales**. Par année : **2017 : 94** (1 335
+    total) · **2018 : 142** (2 481 total) · **2019 : 161** (2 448 total).
+  - Table livrée : `escales_cargo_all` (DuckDB + `data/processed/escales_cargo_all.parquet`), mêmes
+    colonnes que `escales_cargo_2017` + `year`. **Cohérence vérifiée** : tranche `year=2017` identique
+    ligne pour ligne à `escales_cargo_2017` (1 335 lignes), aucune régression.
 
 ## Décisions de cadrage prises
 
@@ -170,17 +192,9 @@ La modélisation fait l'objet d'un second prompt.
 
 ## Points ouverts
 
-- **Comparaison de continuité des mois 2017** (comptage quotidien direct sur les CSV, sans ingestion
-  complète, avant de retenir le mois pilote) :
-  - **Juillet** : écarté. Absence totale les 16, 17, 18/07, quasi-absence 25-26/07, arrêt brutal le 27/07
-    à 12:57 UTC (plus aucune donnée jusqu'à fin juillet). Aucun jour à zéro plus tôt dans le mois, mais
-    la coupure finale et les trous complets le rendaient impropre à la détection d'arrêts.
-  - **Août** : écarté. 27 jours avec données sur 31 ; un jour quasi mort (18/08, 15 lignes) et deux jours
-    creux (07/08 et 13/08, ~82k contre 250k-950k les autres jours) ; flux arrêté après le 26/08 (5 jours
-    manquants en fin de mois).
-  - **Septembre** : retenu. 29 jours avec données sur 30 ; un seul jour quasi mort (13/09, 959 lignes) ;
-    flux arrêté après le 28/09 (2 jours manquants en fin de mois seulement). Aucun jour à zéro absolu,
-    c'est le mois le plus continu des trois testés.
-  - Aucun des trois mois n'est couvert à 100 % du 1er au dernier jour — trait structurel du dataset à
-    garder en tête. Le jour creux du 13/09 (959 lignes) devra être traité comme un trou de signal et non
-    comme un arrêt réel lors de la détection au checkpoint 2.
+- **Comparaison de continuité des mois pilotes 2017** (comptage quotidien direct sur les CSV, avant de
+  retenir le mois pilote) : septembre retenu (29/30 jours avec données, un seul jour creux le 13/09 à
+  959 lignes) contre juillet (coupure brutale le 27/07, trous complets mi-mois) et août (5 jours
+  manquants en fin de mois, un jour quasi mort le 18/08). Aucun mois testé n'est couvert à 100 % du 1er
+  au dernier jour — trait structurel du dataset, confirmé à plus grande échelle aux checkpoints 3 et 4
+  (2018 en particulier, cf. checkpoint 4).
